@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BreezeOS — Bing Desktop Shell</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+    body {
+      height: 100vh; overflow: hidden;
+      background: radial-gradient(circle at 15% 15%, #12355b, #07111e 65%);
+      color: #eef4ff; user-select: none;
+    }
+    .desktop {
+      height: calc(100vh - 54px); padding: 20px 24px;
+      display: flex; flex-direction: column; justify-content: space-between; position: relative;
+    }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #b7d2f8; }
+    .bing-hub {
+      max-width: 720px; width: 100%; margin: 24px auto;
+      background: rgba(13, 26, 45, 0.82); border: 1px solid rgba(125, 178, 255, 0.24);
+      border-radius: 18px; padding: 24px; backdrop-filter: blur(12px);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    .bing-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .bing-title { font-size: 20px; font-weight: 700; color: #ffffff; }
+    .bing-sub { font-size: 12px; color: #9ec5ff; margin-top: 2px; }
+    .badge {
+      padding: 5px 11px; border-radius: 999px; font-size: 12px;
+      background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.4); color: #fcd34d;
+    }
+    .badge.online { background: rgba(34, 197, 94, 0.16); border-color: rgba(34, 197, 94, 0.42); color: #86efac; }
+    .search-form { display: flex; gap: 10px; }
+    .search-form input {
+      flex: 1; padding: 13px 16px; border-radius: 12px;
+      border: 1px solid rgba(148, 185, 255, 0.3); background: rgba(6, 13, 24, 0.92);
+      color: #ffffff; font-size: 15px; outline: none;
+    }
+    .btn-primary {
+      padding: 0 22px; border-radius: 12px; border: none;
+      background: #0078d4; color: #ffffff; font-weight: 600; font-size: 14px; cursor: pointer;
+    }
+    .quick-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 10px; margin-top: 16px;
+    }
+    .tile {
+      padding: 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.09); color: #e2eeff;
+      font-size: 13px; font-weight: 500; cursor: pointer; text-align: left;
+    }
+    .tile:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(125, 178, 255, 0.35); }
+    .tile span { display: block; font-size: 11px; color: #93b4e0; margin-top: 3px; font-weight: 400; }
+    .window {
+      position: fixed; top: 76px; left: 110px; width: 680px; height: 430px;
+      min-width: 360px; min-height: 240px; background: #0c1728;
+      border: 1px solid rgba(130, 180, 255, 0.3); border-radius: 12px;
+      display: none; flex-direction: column; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+      z-index: 30; resize: both; overflow: hidden;
+    }
+    .window.active { display: flex; }
+    .win-header {
+      padding: 10px 14px; background: #13233b; border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex; justify-content: space-between; align-items: center;
+      cursor: move; font-size: 13px; font-weight: 600;
+    }
+    .win-controls button {
+      margin-left: 6px; padding: 3px 9px; border-radius: 6px; border: none;
+      background: rgba(255, 255, 255, 0.12); color: #fff; cursor: pointer; font-size: 12px;
+    }
+    .win-body { flex: 1; padding: 14px; overflow: auto; font-size: 13px; }
+    .term-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .term-out { white-space: pre-wrap; color: #a7f3d0; margin-bottom: 10px; min-height: 250px; line-height: 1.45; }
+    .term-form { display: flex; gap: 8px; }
+    .term-form input, .text-input {
+      flex: 1; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.16); background: #060c16; color: #fff; outline: none;
+    }
+    .btn-sm {
+      padding: 7px 12px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.08); color: #fff; font-size: 12px; cursor: pointer;
+    }
+    .btn-danger { background: rgba(220, 38, 38, 0.25); border-color: rgba(248, 113, 113, 0.45); }
+    .list-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.04); margin-bottom: 6px;
+    }
+    .taskbar {
+      height: 54px; background: rgba(7, 14, 26, 0.94); border-top: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex; align-items: center; justify-content: space-between; padding: 0 16px;
+    }
+    .task-group { display: flex; align-items: center; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="desktop">
+    <div class="top-bar">
+      <span>BreezeOS 1.0 (English Edition • en_US.UTF-8)</span>
+      <span id="sysMetrics">RAM: -- | Uptime: --</span>
+    </div>
+
+    <div class="bing-hub">
+      <div class="bing-header">
+        <div>
+          <div class="bing-title">BreezeOS Bing Hub</div>
+          <div class="bing-sub">Search, Copilot &amp; Lightweight Web Workspace</div>
+        </div>
+        <span id="bridgeBadge" class="badge">Bridge: Checking...</span>
+      </div>
+
+      <form class="search-form" onsubmit="submitBing(event)">
+        <input id="bingQuery" type="text" placeholder="Search on Bing or enter a website URL..." autofocus />
+        <button class="btn-primary" type="submit">Search Bing</button>
+      </form>
+
+      <div class="quick-grid">
+        <button class="tile" onclick="openUrl('https://www.bing.com')">Bing Search<span>Default web search</span></button>
+        <button class="tile" onclick="openUrl('https://copilot.microsoft.com')">Microsoft Copilot<span>AI assistant</span></button>
+        <button class="tile" onclick="openWindow('termWin')">Linux Terminal<span>Real shell commands</span></button>
+        <button class="tile" onclick="openWindow('filesWin'); loadFiles();">File Manager<span>Home directory files</span></button>
+        <button class="tile" onclick="openWindow('wifiWin'); scanWifi();">Wi-Fi Manager<span>Scan &amp; connect</span></button>
+        <button class="tile" onclick="openWindow('sysWin')">System Controls<span>Volume &amp; power</span></button>
+      </div>
+    </div>
+
+    <div></div>
+  </div>
+
+  <div id="termWin" class="window" onmousedown="focusWin('termWin')">
+    <div class="win-header" onmousedown="startDrag(event, 'termWin')">
+      <span>Terminal — BreezeOS</span>
+      <div class="win-controls">
+        <button onclick="toggleMax('termWin')">[ ]</button>
+        <button onclick="closeWin('termWin')">X</button>
+      </div>
+    </div>
+    <div class="win-body term-mono">
+      <div id="termOut" class="term-out">BreezeOS Terminal initialized (en_US.UTF-8).
+</div>
+      <form class="term-form" onsubmit="sendCommand(event)">
+        <input id="cmdInput" type="text" placeholder="Enter command (e.g. uname -a, free -h, ls -la)..." autocomplete="off" />
+        <button class="btn-sm" type="submit">Execute</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="filesWin" class="window" style="left: 160px; top: 100px;" onmousedown="focusWin('filesWin')">
+    <div class="win-header" onmousedown="startDrag(event, 'filesWin')">
+      <span>File Manager</span>
+      <div class="win-controls">
+        <button onclick="loadFiles()">Refresh</button>
+        <button onclick="closeWin('filesWin')">X</button>
+      </div>
+    </div>
+    <div class="win-body">
+      <div style="display:flex; gap:8px; margin-bottom:10px;">
+        <input id="notePath" class="text-input" type="text" value="Documents/note.txt" />
+        <button class="btn-sm" onclick="saveNote()">Save Note</button>
+      </div>
+      <textarea id="noteContent" class="text-input term-mono" style="width:100%; height:95px; margin-bottom:12px;" placeholder="Write note content here..."></textarea>
+      <div id="fileList">Loading files...</div>
+    </div>
+  </div>
+
+  <div id="wifiWin" class="window" style="left: 210px; top: 120px; width: 520px; height: 360px;" onmousedown="focusWin('wifiWin')">
+    <div class="win-header" onmousedown="startDrag(event, 'wifiWin')">
+      <span>Wi-Fi Networks</span>
+      <div class="win-controls">
+        <button onclick="scanWifi()">Scan</button>
+        <button onclick="closeWin('wifiWin')">X</button>
+      </div>
+    </div>
+    <div class="win-body">
+      <div style="display:flex; gap:8px; margin-bottom:12px;">
+        <input id="wifiSsid" class="text-input" type="text" placeholder="Network SSID" />
+        <input id="wifiPass" class="text-input" type="password" placeholder="Password (if secured)" />
+        <button class="btn-sm" onclick="connectWifi()">Connect</button>
+      </div>
+      <div id="wifiStatus" style="margin-bottom:10px; color:#9ec5ff; font-size:12px;"></div>
+      <div id="wifiList">Click Scan to list available networks.</div>
+    </div>
+  </div>
+
+  <div id="sysWin" class="window" style="left: 250px; top: 140px; width: 440px; height: 290px;" onmousedown="focusWin('sysWin')">
+    <div class="win-header" onmousedown="startDrag(event, 'sysWin')">
+      <span>System Controls</span>
+      <div class="win-controls">
+        <button onclick="closeWin('sysWin')">X</button>
+      </div>
+    </div>
+    <div class="win-body">
+      <label style="display:block; margin-bottom:8px;">Master Volume: <span id="volVal">50%</span></label>
+      <input type="range" min="0" max="100" value="50" style="width:100%; margin-bottom:22px;" oninput="changeVolume(this.value)" />
+      <div style="display:flex; gap:10px;">
+        <button class="btn-sm" onclick="powerAction('reboot')">Reboot</button>
+        <button class="btn-sm btn-danger" onclick="powerAction('shutdown')">Shut Down</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="taskbar">
+    <div class="task-group">
+      <button class="btn-sm" onclick="openUrl('https://www.bing.com')">Bing</button>
+      <button class="btn-sm" onclick="openWindow('termWin')">Terminal</button>
+      <button class="btn-sm" onclick="openWindow('filesWin'); loadFiles();">Files</button>
+      <button class="btn-sm" onclick="openWindow('wifiWin'); scanWifi();">Wi-Fi</button>
+      <button class="btn-sm" onclick="openWindow('sysWin')">System</button>
+    </div>
+    <div class="task-group">
+      <span id="clock" style="font-size:12px; color:#cbd5e1;"></span>
+    </div>
+  </div>
+
+  <script>
+    const BRIDGE = "http://127.0.0.1:5555";
+    let online = false;
+    let zTop = 35;
+
+    function openUrl(url) { window.open(url, "_blank", "noopener,noreferrer"); }
+    function submitBing(e) {
+      e.preventDefault();
+      const q = document.getElementById("bingQuery").value.trim();
+      if (!q) return openUrl("https://www.bing.com");
+      if (/^https?:\/\//i.test(q)) return openUrl(q);
+      if (q.includes(".") && !q.includes(" ")) return openUrl(`https://${q}`);
+      openUrl(`https://www.bing.com/search?q=${encodeURIComponent(q)}`);
+    }
+    function focusWin(id) { zTop += 1; document.getElementById(id).style.zIndex = zTop; }
+    function openWindow(id) { const el = document.getElementById(id); el.classList.add("active"); focusWin(id); }
+    function closeWin(id) { document.getElementById(id).classList.remove("active"); }
+    function toggleMax(id) {
+      const el = document.getElementById(id);
+      if (el.dataset.max === "1") {
+        el.style.left = el.dataset.oldLeft || "110px"; el.style.top = el.dataset.oldTop || "76px";
+        el.style.width = el.dataset.oldW || "680px"; el.style.height = el.dataset.oldH || "430px";
+        el.dataset.max = "0";
+      } else {
+        el.dataset.oldLeft = el.style.left; el.dataset.oldTop = el.style.top;
+        el.dataset.oldW = el.style.width; el.dataset.oldH = el.style.height;
+        el.style.left = "0px"; el.style.top = "0px"; el.style.width = "100vw"; el.style.height = "calc(100vh - 54px)";
+        el.dataset.max = "1";
+      }
+    }
+    async function checkStatus() {
+      const badge = document.getElementById("bridgeBadge");
+      try {
+        const res = await fetch(`${BRIDGE}/api/health`);
+        if (res.ok) {
+          online = true; badge.textContent = "Bridge: Online"; badge.classList.add("online");
+          const infoRes = await fetch(`${BRIDGE}/api/sysinfo`);
+          if (infoRes.ok) {
+            const info = await infoRes.json();
+            if (info.status === "ok") document.getElementById("sysMetrics").textContent = `RAM: ${info.ram} | ${info.uptime}`;
+          }
+          return;
+        }
+      } catch (_) {}
+      online = false; badge.textContent = "Bridge: Offline"; badge.classList.remove("online");
+    }
+    async function sendCommand(e) {
+      e.preventDefault();
+      const inp = document.getElementById("cmdInput"); const out = document.getElementById("termOut");
+      const cmd = inp.value.trim(); if (!cmd) return;
+      inp.value = ""; out.textContent += `$ ${cmd}\n`;
+      if (!online) return (out.textContent += "Bridge offline.\n\n");
+      const res = await fetch(`${BRIDGE}/api/exec`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cmd })
+      });
+      const data = await res.json();
+      out.textContent += `${data.output || ""}\n`; out.scrollTop = out.scrollHeight;
+    }
+    async function loadFiles() {
+      const box = document.getElementById("fileList");
+      if (!online) return (box.textContent = "Bridge offline.");
+      const res = await fetch(`${BRIDGE}/api/files`); const data = await res.json();
+      if (data.status !== "ok") return (box.textContent = data.output || "Error");
+      box.innerHTML = data.entries.map(item =>
+        `<div class="list-row"><span>${item.is_dir ? "[DIR]" : "[FILE]"} ${item.name}</span><span>${item.is_dir ? "" : item.size + " B"}</span></div>`
+      ).join("") || "No files found.";
+    }
+    async function saveNote() {
+      if (!online) return;
+      const path = document.getElementById("notePath").value.trim();
+      const content = document.getElementById("noteContent").value;
+      await fetch(`${BRIDGE}/api/files/save`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, content })
+      });
+      loadFiles();
+    }
+    async function scanWifi() {
+      const box = document.getElementById("wifiList");
+      if (!online) return (box.textContent = "Bridge offline.");
+      box.textContent = "Scanning Wi-Fi networks...";
+      const res = await fetch(`${BRIDGE}/api/wifi/scan`); const data = await res.json();
+      box.innerHTML = (data.networks || []).map(n =>
+        `<div class="list-row" style="cursor:pointer;" onclick="document.getElementById('wifiSsid').value='${n.ssid.replace(/'/g, "")}'">
+          <span>${n.active ? "* " : ""}${n.ssid} (${n.security})</span><span>${n.signal}%</span>
+        </div>`
+      ).join("") || "No networks found.";
+    }
+    async function connectWifi() {
+      if (!online) return;
+      const ssid = document.getElementById("wifiSsid").value.trim();
+      const password = document.getElementById("wifiPass").value;
+      const st = document.getElementById("wifiStatus"); st.textContent = `Connecting to ${ssid}...`;
+      const res = await fetch(`${BRIDGE}/api/wifi/connect`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ssid, password })
+      });
+      const data = await res.json(); st.textContent = data.output || "Done."; scanWifi();
+    }
+    async function changeVolume(val) {
+      document.getElementById("volVal").textContent = `${val}%`;
+      if (!online) return;
+      await fetch(`${BRIDGE}/api/volume`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ level: Number(val) })
+      });
+    }
+    async function powerAction(action) {
+      if (!online) return;
+      await fetch(`${BRIDGE}/api/power`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action })
+      });
+    }
+    let drag = null;
+    function startDrag(e, id) {
+      const win = document.getElementById(id); const r = win.getBoundingClientRect();
+      drag = { win, dx: e.clientX - r.left, dy: e.clientY - r.top }; focusWin(id);
+    }
+    window.addEventListener("mousemove", (e) => {
+      if (!drag) return;
+      drag.win.style.left = `${Math.max(0, e.clientX - drag.dx)}px`;
+      drag.win.style.top = `${Math.max(0, e.clientY - drag.dy)}px`;
+    });
+    window.addEventListener("mouseup", () => { drag = null; });
+    function tickClock() {
+      document.getElementById("clock").textContent = new Date().toLocaleString("en-US", {
+        weekday: "short", month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit"
+      });
+    }
+    checkStatus(); setInterval(checkStatus, 5000); tickClock(); setInterval(tickClock, 15000);
+  </script>
+</body>
+</html>
