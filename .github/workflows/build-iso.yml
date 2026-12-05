@@ -1,0 +1,123 @@
+name: Build BreezeOS ISO
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-breezeos-iso:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install live-build and tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y live-build debootstrap xorriso squashfs-tools
+
+      - name: Configure Debian live-build workspace
+        run: |
+          mkdir -p ~/breezeos-build && cd ~/breezeos-build
+          lb config \
+            --architectures amd64 \
+            --distribution bookworm \
+            --debian-installer live \
+            --archive-areas "main contrib non-free non-free-firmware" \
+            --bootappend-live "boot=live components locales=en_US.UTF-8 keyboard-layouts=us"
+
+      - name: Add required packages for BreezeOS Kiosk
+        run: |
+          cat << 'EOF' > ~/breezeos-build/config/package-lists/breezeos.list.chroot
+          locales
+          sudo
+          xserver-xorg
+          x11-xserver-utils
+          xinit
+          openbox
+          chromium
+          network-manager
+          pulseaudio
+          python3
+          python3-flask
+          zram-tools
+          EOF
+
+      - name: Inject BreezeOS files and chroot setup hook
+        run: |
+          mkdir -p ~/breezeos-build/config/includes.chroot
+          cp -r "${{ github.workspace }}/overlay/." ~/breezeos-build/config/includes.chroot/
+
+          mkdir -p ~/breezeos-build/config/hooks/live
+          cat << 'HOOKEOF' > ~/breezeos-build/config/hooks/live/099-breezeos-setup.chroot
+          #!/bin/bash
+          set -e
+
+          sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
+          locale-gen
+          update-locale LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+
+          if ! id -u breeze >/dev/null 2>&1; then
+            useradd -m -s /bin/bash -G sudo,netdev,audio breeze
+            echo "breeze:breeze" | chpasswd
+          fi
+
+          mkdir -p /home/breeze/Documents /home/breeze/.config/openbox
+          chown -R breeze:breeze /opt/breezeos /home/breeze
+
+          echo "breeze ALL=(ALL) NOPASSWD: /sbin/poweroff, /sbin/reboot" > /etc/sudoers.d/breezeos-power
+          chmod 0440 /etc/sudoers.d/breezeos-power
+
+          cat << 'PROFEOF' >> /home/breeze/.bash_profile
+
+          if [ -z "$DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ]; then
+            exec startx
+          fi
+          PROFEOF
+
+          cat << 'AUTOEOF' > /home/breeze/.config/openbox/autostart
+          #!/bin/bash
+          export LANG=en_US.UTF-8
+          export LC_ALL=en_US.UTF-8
+
+          xset s off
+          xset -dpms
+          xset s noblank
+
+          pulseaudio --check || pulseaudio --start &
+          python3 /opt/breezeos/bridge.py >/tmp/breezeos_bridge.log 2>&1 &
+          sleep 1
+
+          chromium \
+            --kiosk \
+            --no-first-run \
+            --disable-infobars \
+            --disable-session-crashed-bubble \
+            --disable-features=TranslateUI \
+            --overscroll-history-navigation=0 \
+            --disk-cache-size=104857600 \
+            --user-data-dir="/home/breeze/.config/breezeos-chromium" \
+            "file:///opt/breezeos/index.html" &
+          AUTOEOF
+
+          chmod +x /home/breeze/.config/openbox/autostart
+          chown -R breeze:breeze /home/breeze/.config
+          HOOKEOF
+          chmod +x ~/breezeos-build/config/hooks/live/099-breezeos-setup.chroot
+
+      - name: Build ISO image
+        run: |
+          cd ~/breezeos-build
+          sudo lb build
+          mv live-image-amd64.hybrid.iso "${{ github.workspace }}/BreezeOS-amd64.iso"
+
+      - name: Upload BreezeOS ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BreezeOS-ISO
+          path: BreezeOS-amd64.iso
+          retention-days: 7
