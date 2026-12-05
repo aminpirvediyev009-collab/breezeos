@@ -11,6 +11,9 @@ permissions:
 jobs:
   build-breezeos-iso:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: breezeos-build
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -18,21 +21,26 @@ jobs:
       - name: Install live-build and tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y live-build debootstrap xorriso squashfs-tools
+          sudo apt-get install -y live-build debootstrap xorriso squashfs-tools debian-archive-keyring
 
       - name: Configure Debian live-build workspace
         run: |
-          mkdir -p ~/breezeos-build && cd ~/breezeos-build
           lb config \
             --architectures amd64 \
             --distribution bookworm \
             --debian-installer live \
             --archive-areas "main contrib non-free non-free-firmware" \
+            --mirror-bootstrap "http://deb.debian.org/debian" \
+            --mirror-chroot "http://deb.debian.org/debian" \
+            --mirror-chroot-security "http://security.debian.org/debian-security" \
+            --mirror-binary "http://deb.debian.org/debian" \
+            --mirror-binary-security "http://security.debian.org/debian-security" \
             --bootappend-live "boot=live components locales=en_US.UTF-8 keyboard-layouts=us"
 
       - name: Add required packages for BreezeOS Kiosk
         run: |
-          cat << 'EOF' > ~/breezeos-build/config/package-lists/breezeos.list.chroot
+          mkdir -p config/package-lists
+          cat << 'EOF' > config/package-lists/breezeos.list.chroot
           locales
           sudo
           xserver-xorg
@@ -49,13 +57,13 @@ jobs:
 
       - name: Inject BreezeOS files and chroot setup hook
         run: |
-          mkdir -p ~/breezeos-build/config/includes.chroot
+          mkdir -p config/includes.chroot
           if [ -d "${{ github.workspace }}/overlay" ]; then
-            cp -r "${{ github.workspace }}/overlay/." ~/breezeos-build/config/includes.chroot/
+            cp -r "${{ github.workspace }}/overlay/." config/includes.chroot/
           fi
 
-          mkdir -p ~/breezeos-build/config/hooks/live
-          cat << 'HOOKEOF' > ~/breezeos-build/config/hooks/live/099-breezeos-setup.chroot
+          mkdir -p config/hooks/live
+          cat << 'HOOKEOF' > config/hooks/live/099-breezeos-setup.chroot
           #!/bin/bash
           set -e
 
@@ -109,11 +117,10 @@ jobs:
           chmod +x /home/breeze/.config/openbox/autostart
           chown -R breeze:breeze /home/breeze/.config
           HOOKEOF
-          chmod +x ~/breezeos-build/config/hooks/live/099-breezeos-setup.chroot
+          chmod +x config/hooks/live/099-breezeos-setup.chroot
 
       - name: Build ISO image
         run: |
-          cd ~/breezeos-build
           sudo lb build
           mv live-image-amd64.hybrid.iso "${{ github.workspace }}/BreezeOS-amd64.iso"
 
@@ -121,5 +128,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: BreezeOS-ISO
-          path: BreezeOS-amd64.iso
+          path: ${{ github.workspace }}/BreezeOS-amd64.iso
           retention-days: 7
