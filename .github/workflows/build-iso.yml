@@ -50,7 +50,9 @@ jobs:
       - name: Inject BreezeOS files and chroot setup hook
         run: |
           mkdir -p ~/breezeos-build/config/includes.chroot
-          cp -r "${{ github.workspace }}/overlay/." ~/breezeos-build/config/includes.chroot/
+          if [ -d "${{ github.workspace }}/overlay" ]; then
+            cp -r "${{ github.workspace }}/overlay/." ~/breezeos-build/config/includes.chroot/
+          fi
 
           mkdir -p ~/breezeos-build/config/hooks/live
           cat << 'HOOKEOF' > ~/breezeos-build/config/hooks/live/099-breezeos-setup.chroot
@@ -66,7 +68,7 @@ jobs:
             echo "breeze:breeze" | chpasswd
           fi
 
-          mkdir -p /home/breeze/Documents /home/breeze/.config/openbox
+          mkdir -p /opt/breezeos /home/breeze/Documents /home/breeze/.config/openbox
           chown -R breeze:breeze /opt/breezeos /home/breeze
 
           echo "breeze ALL=(ALL) NOPASSWD: /sbin/poweroff, /sbin/reboot" > /etc/sudoers.d/breezeos-power
